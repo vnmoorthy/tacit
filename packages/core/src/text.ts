@@ -4,11 +4,35 @@ const STOP = new Set(
   `a an the and or but if then else when while of to in on at by for with from as is are was were be been being am do does did doing have has had having it its this that these those there here i you he she we they me him her us them my your his our their mine yours ours theirs what which who whom whose where why how not no nor so than too very can will just should would could may might must shall also into onto over under again further once about above below between through during before after out off up down each few more most other some such only own same s t don t ll re ve d m o y okay ok yeah yes um uh like really actually basically kind sort thing things get got go going went gonna wanna lot lots way well`.split(/\s+/),
 );
 
-export function tokenize(text: string): string[] {
+/** Elided articles and pronouns glued to the next word: l'équipe, d'énergie, qu'il. */
+const ELISION = /(?<![\p{L}\p{N}'’])(?:qu|[cdjlmnst])['’](?=\p{L})/gu;
+/** Scripts written without spaces, where a run of characters is not one word. */
+const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]+/gu;
+
+/** Drop accents from Latin letters only; vowel signs of other scripts carry meaning. */
+function foldAccents(text: string): string {
   return text
-    .toLowerCase()
+    .normalize("NFD")
+    .replace(/(\p{Script=Latin})[\u0300-\u036f]+/gu, "$1")
+    .normalize("NFC")
+    .replace(/œ/g, "oe")
+    .replace(/æ/g, "ae")
+    .replace(/ß/g, "ss");
+}
+
+/** Overlapping character pairs: 打电话 → 打电 电话. */
+function bigrams(run: string): string {
+  const chars = [...run];
+  if (chars.length < 3) return ` ${run} `;
+  return ` ${chars.slice(1).map((c, i) => chars[i] + c).join(" ")} `;
+}
+
+export function tokenize(text: string): string[] {
+  return foldAccents(text.toLowerCase())
+    .replace(ELISION, "")
     .replace(/[’']/g, "")
-    .split(/[^a-z0-9]+/)
+    .replace(UNSPACED, bigrams)
+    .split(/[^\p{L}\p{M}\p{N}]+/u)
     .filter((t) => t.length > 1 && !STOP.has(t))
     .map(stem);
 }
@@ -27,7 +51,7 @@ export function stem(t: string): string {
 export function splitSentences(text: string): string[] {
   return text
     .replace(/\s+/g, " ")
-    .split(/(?<=[.!?])\s+(?=[A-Z0-9"“])|\n+/)
+    .split(/(?<=[.!?।])\s+(?=[\p{Lu}\p{Lo}\p{N}"“«¿¡])|(?<=[。！？])|\n+/u)
     .map((s) => s.trim())
     .filter((s) => s.length > 0);
 }
